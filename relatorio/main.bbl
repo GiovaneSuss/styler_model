@@ -1,0 +1,31 @@
+\begin{thebibliography}{1}
+
+\bibitem{huggan_wikiart}
+HuggingFace Datasets.
+\newblock Wikiart dataset.
+\newblock \url{https://huggingface.co/datasets/huggan/wikiart}.
+\newblock Acessado 2025.
+
+\bibitem{xunhuang2015adainrepo}
+Xun Huang.
+\newblock Adain-style.
+\newblock \url{https://github.com/xunhuang1995/AdaIN-style}.
+\newblock Acessado 2025.
+
+\bibitem{huang2017adain}
+Xun Huang and Serge Belongie.
+\newblock Arbitrary style transfer in real-time with adaptive instance
+  normalization.
+\newblock {\em arXiv preprint arXiv:1703.06868}, 2017.
+
+\bibitem{johnson2016perceptual}
+Justin Johnson, Alexandre Alahi, and Li~Fei-Fei.
+\newblock Perceptual losses for real-time style transfer and super-resolution.
+\newblock {\em arXiv preprint arXiv:1603.08155}, 2016.
+
+\bibitem{ulyanov2016instance}
+Dmitry Ulyanov, Andrea Vedaldi, and Victor Lempitsky.
+\newblock Instance normalization: The missing ingredient for fast stylization.
+\newblock {\em arXiv preprint arXiv:1610.07629}, 2016.
+
+\end{thebibliography}

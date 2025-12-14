@@ -1,0 +1,170 @@
+\documentclass[twocolumn,11pt]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[a4paper,margin=1in]{geometry}
+\usepackage{graphicx}
+\usepackage{amsmath,amsfonts}
+\usepackage{hyperref}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{float}
+\captionsetup{skip=2pt}
+
+\title{Transfer\^encia Neural de Estilo com AdaIN: Conte\'udo COCO, Estilos WikiArt}
+\author{Giovane Beck Suss -- RA 163777\\UNIFESP -- S\~ao Jos\'e dos Campos}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Este trabalho descreve um pipeline de transfer\^encia de estilo neural baseado em AdaIN para estilizar imagens de conte\'udo do conjunto COCO com estilos art\'\i sticos do WikiArt \cite{huggan_wikiart,huang2017adain}. O projeto foi desenvolvido na disciplina de Introdu\c c\~ao a Redes Neurais Artificiais (2\textsuperscript{o} semestre de 2025, UNIFESP -- S\~ao Jos\'e dos Campos) sob orienta\c c\~ao do Prof.~Marcos Gon\c calves Quiles. Foi adotado um modelo feed-forward de estiliza\c c\~ao com normaliza\c c\~ao adaptativa \cite{johnson2016perceptual,ulyanov2016instance} que aprende apenas o mapeamento inverso para imagem, mantendo desempenho em tempo real e suporte a estilos arbitr\'arios. A avalia\c c\~ao inclui resultados qualitativos e quantitativos em imagens de valida\c c\~ao, destacando ganhos visuais e limita\c c\~oes observadas.
+\end{abstract}
+
+\section{Introdução}
+A transfer\^encia neural de estilo permite recombinar conte\'udo e apar\^encia entre imagens de forma autom\'atica, viabilizando aplica\c c\~oes criativas e produ\c c\~ao r\'apida de varia\c c\~oes visuais. Neste projeto foi explorado o m\'etodo \textit{Feed-forward Neural Style Transfer with Adaptive Instance Normalization (AdaIN)} \cite{huang2017adain,xunhuang2015adainrepo}, que combina \emph{features} de conte\'udo e estilo no espa\c co latente via normaliza\c c\~ao adaptativa e aprende apenas o mapeamento inverso para a imagem.
+
+O trabalho foi conduzido na disciplina de Introdu\c c\~ao a Redes Neurais Artificiais (2\textsuperscript{o} semestre de 2025) na UNIFESP -- S\~ao Jos\'e dos Campos, sob supervis\~ao do Prof.~Marcos Gon\c calves Quiles. Foi usado o COCO como fonte de conte\'udo e o WikiArt como fonte de estilos (vers\~oes cruas e alinhadas em 512$\times$512), com variantes treinadas por estilo (cubismo, expressionismo, impressionismo, realismo e romantismo).
+
+\section{Datasets}
+Foi usado o subconjunto \texttt{coco\_minitrain\_25k} do COCO como fonte de conte\'udo, com diret\'orios de imagens e r\'otulos, al\'em das listas de treino/valida\c c\~ao em \texttt{coco/coco\_minitrain\_25k/train2017.txt} e equivalentes. As imagens foram redimensionadas ou alinhadas para 512$\times$512 pixels (\texttt{coco\_512\_aligned/}) para padronizar a entrada do modelo feed-forward.
+
+Como fonte de estilo foi empregada a cole\c c\~ao WikiArt \cite{huggan_wikiart}, com vers\~oes cruas (\texttt{wikiart\_images/}) e alinhadas em 512$\times$512 (\texttt{wikiart\_512\_aligned/}). Os metadados em \texttt{wikiart\_labels.csv} possibilitam filtrar estilos espec\'ificos (cubismo, expressionismo, impressionismo, realismo, romantismo). A distribui\c c\~ao de imagens por estilo utilizada foi: cubismo (ID 7) com 350 amostras, expressionismo (ID 9) com 685, impressionismo (ID 12) com 5001, realismo (ID 21) com 3190 e romantismo (ID 23) com 1392. Cada experimento selecionou subconjuntos por estilo para amostrar texturas e paletas consistentes com o movimento art\'\i stico correspondente. O pipeline carrega pares independentes de conte\'udo e estilo por mini-batch, normaliza para $[0,1]$ ou $[-1,1]$ (conforme o backbone) e aplica data augmentation leve (crops e flips horizontais) para diversificar composi\c c\~oes sem quebrar o estilo.
+\clearpage
+
+\section{Metodologia}
+\subsection{Arquitetura}
+O pipeline segue o esquema AdaIN \cite{huang2017adain}: um \textit{encoder} convolucional fixo (VGG-19 pr\'e-treinado no ImageNet) extrai \emph{features} de conte\'udo $f_c=\phi(x_c)$ e de estilo $f_s=\phi(x_s)$. A opera\c c\~ao AdaIN equaliza estat\'isticas de m\'edia e vari\^ancia canal a canal:
+\[
+\operatorname{AdaIN}(f_c,f_s) = \sigma(f_s)\left(\frac{f_c - \mu(f_c)}{\sigma(f_c)}\right) + \mu(f_s),
+\]
+resultando em um alvo latente $t$ que mistura estrutura do conte\'udo com estat\'isticas do estilo. Um \textit{decoder} convolucional sim\'etrico ao encoder reconstr\'oi a imagem $y$ a partir de $t$. O encoder permanece congelado; apenas o decoder \'e treinado. Camadas de \textit{upsampling} + convolu\c c\~ao com ativa\c c\~oes ReLU e normaliza\c c\~ao por inst\^ancia comp\~oem o decoder, seguindo a proposta original de AdaIN.
+
+\subsection{Fluxo de dados (treino e valida\c c\~ao)}
+\begin{enumerate}
+    \item Amostragem de um mini-batch de imagens de conte\'udo do COCO (512$\times$512) e estilos do WikiArt filtrados pelo movimento alvo.
+    \item Normaliza\c c\~ao de entrada (escala para o intervalo requerido pelo encoder VGG).
+    \item Extra\c c\~ao de \emph{features} com o encoder congelado nas camadas intermedi\'arias (ex.: \texttt{relu1\_1}, \texttt{relu2\_1}, \texttt{relu3\_1}, \texttt{relu4\_1}).
+    \item Aplica\c c\~ao do AdaIN para obter $t$ e decodifica\c c\~ao de $t$ em uma imagem estilizada $y$.
+    \item Reavalia\c c\~ao de $y$ pelo encoder para c\'alculo das perdas de conte\'udo e estilo.
+    \item Atualiza\c c\~ao de pesos do decoder via \texttt{Adam} at\'e converg\^encia visual; o encoder permanece inalterado.
+\end{enumerate}
+Na valida\c c\~ao, o pipeline repete os passos sem gradientes e salva as sa\'\i das em \texttt{outputs/} para inspe\c c\~ao qualitativa e medi\c c\~ao de m\'etricas.
+
+\subsection{Fun\c c\~oes de perda}
+A combina\c c\~ao de perdas segue a formula\c c\~ao feed-forward cl\'assica \cite{johnson2016perceptual,ulyanov2016instance,huang2017adain}:
+\[
+\mathcal{L} = \lambda_c \mathcal{L}_{\text{conte\'udo}} + \lambda_s \mathcal{L}_{\text{estilo}} + \lambda_{\text{tv}} \mathcal{L}_{\text{tv}}.
+\]
+Com $\phi_l(\cdot)$ indicando \emph{features} do encoder na camada $l$:
+\[
+\mathcal{L}_{\text{conte\'udo}} = \left\|\phi_{l_c}(y) - \phi_{l_c}(t)\right\|_2^2,
+\]
+avaliando proximidade da sa\'\i da $y$ ao alvo latente $t$ (que embute o estilo). A perda de estilo usa m\'edias e vari\^ancias canal a canal em camadas $l \in \mathcal{S}$:
+\begin{align*}
+\mathcal{L}_{\text{estilo}} = \sum_{l \in \mathcal{S}} \big(&\|\mu(\phi_l(y)) - \mu(\phi_l(x_s))\|_2^2 \\
+&+ \|\sigma(\phi_l(y)) - \sigma(\phi_l(x_s))\|_2^2 \big).
+\end{align*}
+A regulariza\c c\~ao de varia\c c\~ao total promove suavidade espacial:
+\[
+\mathcal{L}_{\text{tv}} = \sum_{i,j} \left( \left| y_{i+1,j} - y_{i,j} \right| + \left| y_{i,j+1} - y_{i,j} \right| \right).
+\]
+O fator $\lambda_s$ (referido como $\alpha$ nos experimentos) ajusta a intensidade do estilo; cada movimento art\'\i stico recebeu um valor de $\alpha$ espec\'ifico, mantendo $\lambda_c$ e $\lambda_{\text{tv}}$ constantes.
+
+\subsection{Treino}
+O treinamento ocorreu em GPUs locais, com mini-batches mistos de conte\'udo (COCO) e estilo (WikiArt por movimento). Hiperpar\^ametros-chave: otimizador \texttt{Adam} ($\beta_1{=}0{,}9$, $\beta_2{=}0{,}999$), taxa de aprendizado fixa em faixa t\'\i pica de $10^{-4}$ para redes de estiliza\c c\~ao, e n\'umero de \'epocas at\'e estabiliza\c c\~ao visual das amostras (monitorado por salvamento peri\'odico em \texttt{outputs/}). O encoder permaneceu congelado durante todo o treino; apenas o decoder sofreu atualiza\c c\~oes. A varia\c c\~ao de $\alpha$ por estilo ajustou a for\c ca da textura/paleta transferida sem alterar pesos estruturais do modelo.
+\clearpage
+
+\section{Experimentos}
+Uma inst\^ancia do pipeline foi treinada para cada movimento art\'\i stico (cubismo, expressionismo, impressionismo, realismo e romantismo), mantendo encoder, decoder e hiperpar\^ametros fixos. Apenas o peso $\alpha{=}\lambda_s$ variou para modular a intensidade da textura/cores do estilo. As imagens de conte\'udo vieram do COCO (512$\times$512) e os estilos do WikiArt filtrado; cada \textit{batch} trouxe pares independentes $(x_c, x_s)$.
+
+A valida\c c\~ao qualitativa empregou conte\'udos n\~ao vistos do COCO e estilos do movimento correspondente, salvando sa\'\i das em \texttt{outputs/}. A pasta \texttt{outputs/analysis/} agrega paineis comparativos e m\'etricas produzidas pelo \texttt{analyze\_results.ipynb}, permitindo inspecionar consist\^encia entre estilos e efeito de $\alpha$.
+
+Foram produzidos gr\'aficos de barras com perdas m\'edias por estilo nos conjuntos de valida\c c\~ao. O barplot de conte\'udo (Figura~\ref{fig:content_barplot}) resume a dist\^ancia em \emph{features} entre sa\'\i das e alvos latentes; os barplots de estilo (m\'edia e vari\^ancia, Figuras~\ref{fig:style_m_barplot} e \ref{fig:style_g_barplot}) refletem qu\~ao bem as estat\'isticas da sa\'\i da se alinham ao estilo; o barplot de varia\c c\~ao total (Figura~\ref{fig:tv_barplot}) quantifica suavidade. Valores mais altos indicam maior intensidade de textura ou superf\'icies menos suaves, coerentes com estilos mais fragmentados (por exemplo, cubismo).
+
+\begin{center}
+    \includegraphics[width=0.9\linewidth]{images/content_barplot.png}
+    \captionof{figure}{Perdas de conte\'udo m\'edias por estilo nos resultados de valida\c c\~ao.}
+    \label{fig:content_barplot}
+\end{center}
+
+\begin{center}
+    \includegraphics[width=0.9\linewidth]{images/style_m_barplot.png}
+    \captionof{figure}{Perdas de estilo (m\'edias de \emph{features}) por estilo art\'\i stico.}
+    \label{fig:style_m_barplot}
+\end{center}
+
+\begin{center}
+    \includegraphics[width=0.9\linewidth]{images/style_g_barplot.png}
+    \captionof{figure}{Perdas de estilo (vari\^ancias de \emph{features}) por estilo art\'\i stico.}
+    \label{fig:style_g_barplot}
+\end{center}\vspace{-4mm}
+
+\begin{center}
+    \includegraphics[width=0.9\linewidth]{images/tv_barplot.png}
+    \captionof{figure}{Perdas de varia\c c\~ao total por estilo, indicando suavidade das sa\'\i das.}
+    \label{fig:tv_barplot}
+\end{center}
+
+\section{Resultados}
+O arquivo \texttt{outputs/analysis/} registra o painel comparativo das m\'etricas calculadas via \texttt{analyze\_results.ipynb}, permitindo verificar consist\^encia entre estilos quanto a intensidade visual e preserva\c c\~ao de conte\'udo. As sa\'\i das mantiveram estrutura sem bordas esp\'urias, e a varia\c c\~ao de $\alpha$ controlou bem a densidade de textura: valores maiores intensificaram padr\~oes (especialmente para cubismo), enquanto valores moderados preservaram detalhes finos (impressionismo e romantismo).
+
+A Figura~\ref{fig:all_samples} mostra um painel agregado com diferentes estilos aplicados a conte\'udos do COCO, evidenciando a varia\c c\~ao de textura e paleta conforme o $\alpha$ escolhido por movimento.
+
+\begin{center}
+    \includegraphics[width=0.82\linewidth]{images/all_samples.jpg}
+    \captionof{figure}{Painel de sa\'\i das estilizadas para diferentes movimentos art\'\i sticos (conte\'udo do COCO, estilos do WikiArt).}
+    \label{fig:all_samples}
+\end{center}
+
+As Figuras~\ref{fig:cubism_sample} a \ref{fig:romanticism_sample} detalham exemplos individuais por estilo, real\c cando como o mesmo modelo AdaIN, com ajuste apenas no peso de estilo, produz sa\'\i das coerentes com cada movimento.
+
+\begin{center}
+    \includegraphics[width=0.82\linewidth]{images/cubism_sample.png}
+    \captionof{figure}{Cubismo (ID 7): geometriza\c c\~ao e blocos de cor intensificados por $\alpha$ maior.}
+    \label{fig:cubism_sample}
+\end{center}\vspace{-4mm}
+
+\begin{center}
+    \includegraphics[width=0.82\linewidth]{images/expressionism_sample.png}
+    \captionof{figure}{Expressionismo (ID 9): pinceladas marcadas e contrastes fortes.}
+    \label{fig:expressionism_sample}
+\end{center}\vspace{-4mm}
+
+\begin{center}
+    \includegraphics[width=0.82\linewidth]{images/impressionism_sample.png}
+    \captionof{figure}{Impressionismo (ID 12): granula\c c\~ao suave e paleta luminosa com $\alpha$ moderado.}
+    \label{fig:impressionism_sample}
+\end{center}\vspace{-4mm}
+
+\begin{center}
+    \includegraphics[width=0.82\linewidth]{images/realism_sample.png}
+    \captionof{figure}{Realismo (ID 21): preserva\c c\~ao de estrutura com texturas discretas.}
+    \label{fig:realism_sample}
+\end{center}\vspace{-4mm}
+
+\begin{center}
+    \includegraphics[width=0.82\linewidth]{images/romanticism_sample.png}
+    \captionof{figure}{Romantismo (ID 23): cores quentes e pincelada suave mantendo contornos.}
+    \label{fig:romanticism_sample}
+\end{center}
+
+\clearpage
+
+\section{Discussão}
+O uso de AdaIN permitiu estiliza\c c\~ao em tempo pr\'oximo ao real, com preserva\c c\~ao razo\'avel do conte\'udo quando o $\alpha$ de estilo permaneceu moderado. Estilos com texturas mais fragmentadas (como cubismo) exigiram $\alpha$ maior para transferir padr\~oes geom\'etricos, o que elevou o risco de artefatos e leve perda de nitidez. Estilos com pinceladas suaves (impressionismo, romantismo) alcan\c caram boa integra\c c\~ao com $\alpha$ menor, mantendo estrutura de conte\'udo. Poss\'iveis vieses decorrem da cobertura desigual de estilos no WikiArt e do recorte 512$\times$512, que pode omitir composi\c c\~oes mais amplas.
+
+\section{Trabalhos Relacionados}
+O trabalho de Johnson et al.\ \cite{johnson2016perceptual} popularizou perdas perceptuais para estiliza\c c\~ao em tempo real. Ulyanov et al.\ \cite{ulyanov2016instance} mostraram o papel da normaliza\c c\~ao por inst\^ancia em redes de estiliza\c c\~ao. Huang e Belongie \cite{huang2017adain} propuseram a normaliza\c c\~ao adaptativa para estilos arbitr\'arios com um \'unico modelo, abordagem seguida aqui, enquanto o reposit\'orio AdaIN-Style \cite{xunhuang2015adainrepo} fornece refer\^encia de implementa\c c\~ao.
+
+\section{Conclusão}
+Foi constru\'\i do um pipeline feed-forward de transfer\^encia de estilo baseado em AdaIN para cinco movimentos art\'\i sticos, mantendo a mesma arquitetura e variando apenas o peso de estilo. As imagens geradas mostram que a normaliza\c c\~ao adaptativa fornece flexibilidade para estilos diversos sem treinos separados por par conte\'udo-estilo. Como pr\'oximos passos, valem ajuste sistem\'atico de $\alpha$ por estilo, inclus\~ao de perdas perceptuais adicionais para textura fina e avalia\c c\~oes quantitativas extras (FID ou LPIPS) em lotes maiores.
+
+\bibliographystyle{plain}
+\bibliography{references}
+
+\end{document}
